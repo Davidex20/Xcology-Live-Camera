@@ -1,0 +1,55 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.xcology.livelens'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.xcology.livelens.headneck'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        minSdk 29
+        targetSdk 35
+        versionCode 2
+        versionName '1.1'
+    }
+    androidResources { noCompress += 'tflite' }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/portrait-assets'))
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.camera:camera-camera2:1.5.3'
+    implementation 'androidx.camera:camera-lifecycle:1.5.3'
+    implementation 'com.google.ai.edge.litert:litert:1.4.1'
+    implementation 'com.google.mlkit:pose-detection:18.0.0-beta5'
+    implementation 'com.google.mlkit:face-mesh-detection:16.0.0-beta3'
+}
+
+def modelOutput = layout.buildDirectory.file('generated/portrait-assets/selfie_multiclass.tflite')
+def expectedHash = 'c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0'
+def modelTask = tasks.register('preparePortraitModel') {
+    inputs.property('sha256', expectedHash)
+    outputs.file(modelOutput)
+    doLast {
+        def target = modelOutput.get().asFile.toPath()
+        java.nio.file.Files.createDirectories(target.parent)
+        def temp = java.nio.file.Files.createTempFile(target.parent, 'selfie-', '.part')
+        try {
+            def url = new URL('https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite')
+            def conn = url.openConnection()
+            conn.connectTimeout = 25000
+            conn.readTimeout = 90000
+            conn.inputStream.withCloseable { input -> temp.toFile().withOutputStream { it << input } }
+            def hash = java.security.MessageDigest.getInstance('SHA-256').digest(temp.toFile().bytes).encodeHex().toString()
+            if (hash != expectedHash) throw new GradleException('Portrait model checksum mismatch')
+            java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            java.nio.file.Files.deleteIfExists(temp)
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn(modelTask) }
