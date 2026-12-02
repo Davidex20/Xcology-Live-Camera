@@ -47,6 +47,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Install build platform
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Xcology-Live-Lens-Android
+          path: tested-apk
       - name: Enable emulator acceleration
         run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -59,5 +63,6 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-front emulated -camera-back emulated
           script: |
             cd live-lens && sh gradlew :app:connectedDebugAndroidTest
-            adb install -r live-lens/app/build/outputs/apk/debug/app-debug.apk
+            adb uninstall com.xcology.livelens || true
+            adb install tested-apk/app-debug.apk
             python3 live-lens/tests/camera_smoke.py

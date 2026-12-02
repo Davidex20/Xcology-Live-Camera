@@ -1,6 +1,8 @@
 """Exercise the installed camera app and its exports on the CI Android emulator."""
 import re
 import subprocess
+import tempfile
+from pathlib import Path
 import time
 import xml.etree.ElementTree as ET
 
@@ -53,8 +55,14 @@ def published(collection):
     return result if result and "is_pending=0" in result[1] else None
 
 base, row = until(lambda: published("images"), "No finalized photo")
-photo_id = re.search(r"_id=(\d+)", row).group(1)
-image = adb("exec-out", "content", "read", "--uri", base+"/"+photo_id, binary=True)
+def pull_export(row, folder):
+    name = re.search(r"_display_name=(Xcology-[0-9]+\.(?:jpg|mp4))", row).group(1)
+    with tempfile.TemporaryDirectory() as tmp:
+        dest = Path(tmp) / name
+        adb("pull", "/sdcard/" + folder + "/Xcology/" + name, str(dest))
+        return dest.read_bytes()
+
+image = pull_export(row, "Pictures")
 assert len(image)>1000 and image.startswith(b"\xff\xd8"), "Unreadable JPEG export"
 
 click("Record clip")
@@ -63,8 +71,7 @@ time.sleep(4)
 click("Stop clip")
 until(lambda: "Record clip" in labels(), "Recorder did not stop")
 base, row = until(lambda: published("video"), "No finalized MP4")
-video_id = re.search(r"_id=(\d+)", row).group(1)
-video = adb("exec-out", "content", "read", "--uri", base+"/"+video_id, binary=True)
+video = pull_export(row, "Movies")
 assert b"ftyp" in video[:48] and b"moov" in video and b"mdat" in video, "Unreadable MP4 export"
 assert b"avc1" in video and len(video)>2000, "Expected an H.264 video track"
 print("Live camera, JPEG export and H.264 MP4 export passed on the emulator")
