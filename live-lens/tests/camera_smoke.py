@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 import xml.etree.ElementTree as ET
 
-APP = "com.xcology.livelens"
+APP = "com.xcology.livelens.headneck"
 
 
 def adb(*args, binary=False):
@@ -47,7 +47,7 @@ def find_export(collection, projection):
 
 assert adb("shell", "getprop", "ro.kernel.qemu") == "1", "This smoke test needs a disposable emulator"
 adb("shell", "pm", "grant", APP, "android.permission.CAMERA")
-adb("shell", "am", "start", "-W", "-n", APP + "/.LensActivity")
+adb("shell", "am", "start", "-W", "-n", APP + "/com.xcology.livelens.LensActivity")
 until(lambda: {"Move your face into view", "Face tracked"} & labels().keys(), "No processed camera frames", 90)
 click("Save photo")
 def published(collection):

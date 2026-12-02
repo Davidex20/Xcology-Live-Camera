@@ -18,13 +18,22 @@ final class LensRenderer implements GLSurfaceView.Renderer {
     volatile LensData.Frame frame;
     volatile LensData.Portrait portrait;
     volatile float strength=1, feather=.055f, illumination=.25f, shape=.65f;
+    volatile float headAmount=1, teeth=.82f;
     volatile boolean compare, mirror=true;
     private final FloatBuffer quad=floats(new float[]{0,0, 0,1, 1,0, 1,1});
     private final FloatBuffer solid=floats(new float[]{1,1,1,1});
     private final FloatBuffer meshPositions=buffer(MeshMath.POINTS*2), meshUV=buffer(MeshMath.POINTS*2),
         meshEdges=buffer(MeshMath.POINTS);
     private final float[] shaped=new float[MeshMath.POINTS*2];
-    private final int[] textures=new int[2];
+    private final FloatBuffer headPositions=buffer(HeadRig.SIZE*2),headUV=buffer(HeadRig.SIZE*2);
+    private final float[] headGrid=new float[HeadRig.SIZE*2];
+    private final ShortBuffer headIndices;
+    private final SmileMesh smile=new SmileMesh();
+    private final FloatBuffer lips=buffer(SmileMesh.VERTICES*2),dentalUV=buffer(SmileMesh.VERTICES*2),
+        lipGaps=buffer(SmileMesh.VERTICES);
+    private final int[] textures=new int[3];
+    private int layer;
+    private float headAlpha,teethAlpha,frameLight;
     private ShortBuffer meshIndices;
     private short[] scratch;
     private int program, pos, uv, edge, scale, direction, gain, mix, soften, sharpen, texel;
@@ -38,7 +47,11 @@ final class LensRenderer implements GLSurfaceView.Renderer {
     }
     private static FloatBuffer floats(float[] a) { FloatBuffer b=buffer(a.length); fill(b,a); return b; }
     private static void fill(FloatBuffer b,float[] a) { b.clear(); b.put(a); b.flip(); }
-    LensRenderer(Context context,Events events) { this.context=context; this.events=events; }
+    LensRenderer(Context context,Events events) { this.context=context; this.events=events;
+        short[] indices=HeadRig.triangles();
+        headIndices=ByteBuffer.allocateDirect(indices.length*2).order(ByteOrder.nativeOrder()).asShortBuffer();
+        headIndices.put(indices).flip();
+    }
 
     static GLSurfaceView.EGLConfigChooser configChooser() {
         return (egl,display)->{
@@ -76,9 +89,9 @@ final class LensRenderer implements GLSurfaceView.Renderer {
         edge=glGetAttribLocation(program,"aEdge"); scale=uniform("uScale"); direction=uniform("uMirror");
         gain=uniform("uLightGain"); mix=uniform("uStrength"); soften=uniform("uFeather");
         sharpen=uniform("uDetail"); texel=uniform("uTexel");
-        glUniform1i(uniform("uImage"),0);
+        glUniform1i(uniform("uImage"),0); glUniform1i(uniform("uMatte"),1); layer=uniform("uLayer");
         glEnableVertexAttribArray(pos); glEnableVertexAttribArray(uv); glEnableVertexAttribArray(edge);
-        glGenTextures(2,textures,0);
+        glGenTextures(textures.length,textures,0);
         for(int texture:textures) {
             glBindTexture(GL_TEXTURE_2D,texture);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
@@ -107,6 +120,14 @@ final class LensRenderer implements GLSurfaceView.Renderer {
         if(ref!=uploadedPortrait) {
             if(ref!=null) {
                 glBindTexture(GL_TEXTURE_2D,textures[1]); GLUtils.texImage2D(GL_TEXTURE_2D,0,ref.bitmap,0);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D,textures[2]);
+                ByteBuffer mask=ByteBuffer.allocateDirect(ref.matte.length);
+                mask.put(ref.matte).flip();
+                glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,PortraitMatte.SIDE,PortraitMatte.SIDE,0,
+                    GL_LUMINANCE,GL_UNSIGNED_BYTE,mask);
+                glActiveTexture(GL_TEXTURE0);
+                ref.head.grid(ref.head,headGrid); fill(headUV,headGrid);
                 fill(meshUV,ref.uv); fill(meshEdges,ref.edges);
                 scratch=new short[ref.triangles.length];
                 meshIndices=ByteBuffer.allocateDirect(scratch.length*2).order(ByteOrder.nativeOrder()).asShortBuffer();
@@ -114,14 +135,22 @@ final class LensRenderer implements GLSurfaceView.Renderer {
             uploadedPortrait=ref;
         }
         float amount=compare?0:strength, edgeWidth=feather;
-        count=0; float exposure=1;
+        count=0; headAlpha=0; teethAlpha=0; float exposure=1;
         if(ref!=null && current.uv!=null && amount>0) {
             MeshMath.shape(ref.uv,ref.aspect,current.uv,(float)image.getHeight()/image.getWidth(),ref.edges,shape*amount,shaped);
+            float aspect=(float)image.getHeight()/image.getWidth();
+            HeadRig live=new HeadRig(current.uv,aspect,current.shoulders);
+            if(headAmount>0 && ref.head.det>.00001f && live.det>.00001f) {
+                ref.head.grid(live,headGrid); fill(headPositions,headGrid); headAlpha=headAmount*amount;
+            }
+            teethAlpha=teeth*amount*smile.update(current.uv,aspect);
+            if(teethAlpha>0) { fill(lips,smile.positions); fill(dentalUV,smile.uv); fill(lipGaps,smile.gaps); }
             fill(meshPositions,shaped);
             count=MeshMath.visibleTriangles(ref.triangles,ref.uv,shaped,scratch);
             meshIndices.clear(); meshIndices.put(scratch,0,count); meshIndices.flip();
             exposure=1+illumination*(MeshMath.clamp(current.luma/Math.max(.06f,ref.luma),.64f,1.5f)-1);
         }
+        frameLight=current.luma;
         final float light=exposure;
         boolean flip=mirror;
         draw(image,ref,width,height,amount,edgeWidth,light,flip);
@@ -139,15 +168,27 @@ final class LensRenderer implements GLSurfaceView.Renderer {
         glViewport(0,0,w,h); glClear(GL_COLOR_BUFFER_BIT);
         float fit=(float)image.getWidth()*h/(image.getHeight()*(float)w);
         glUniform2f(scale,Math.min(1,fit),Math.min(1,1/fit)); glUniform1f(direction,flip?-1:1);
-        glDisable(GL_BLEND); glBindTexture(GL_TEXTURE_2D,textures[0]);
+        glUniform1f(layer,0); glDisable(GL_BLEND); glBindTexture(GL_TEXTURE_2D,textures[0]);
         glUniform1f(gain,1); glUniform1f(mix,1); glUniform1f(soften,.01f); glUniform1f(sharpen,0);
         attributes(quad,quad,solid); glDrawArrays(GL_TRIANGLE_STRIP,0,4);
         if(count==0 || ref==null) return;
         glEnable(GL_BLEND); glBindTexture(GL_TEXTURE_2D,textures[1]);
+        if(headAlpha>0) {
+            glUniform1f(layer,1); glUniform1f(gain,light); glUniform1f(mix,headAlpha); glUniform1f(sharpen,0);
+            glDisableVertexAttribArray(edge); glVertexAttrib1f(edge,1);
+            glVertexAttribPointer(pos,2,GL_FLOAT,false,0,headPositions); glVertexAttribPointer(uv,2,GL_FLOAT,false,0,headUV);
+            glDrawElements(GL_TRIANGLES,headIndices.limit(),GL_UNSIGNED_SHORT,headIndices);
+            glEnableVertexAttribArray(edge); glUniform1f(layer,0);
+        }
         glUniform1f(gain,light); glUniform1f(mix,amount); glUniform1f(soften,edgeWidth);
         glUniform1f(sharpen,.85f*amount);
         glUniform2f(texel,1f/ref.bitmap.getWidth(),1f/ref.bitmap.getHeight());
         attributes(meshPositions,meshUV,meshEdges); glDrawElements(GL_TRIANGLES,count,GL_UNSIGNED_SHORT,meshIndices);
+        if(teethAlpha>0) {
+            glUniform1f(layer,2); glUniform1f(mix,teethAlpha);
+            glUniform1f(gain,MeshMath.clamp(.65f+frameLight*.67f,.60f,1.03f));
+            attributes(lips,dentalUV,lipGaps); glDrawArrays(GL_TRIANGLE_STRIP,0,SmileMesh.VERTICES);
+        }
         glDisable(GL_BLEND);
     }
     private void attributes(FloatBuffer p,FloatBuffer t,FloatBuffer a) {

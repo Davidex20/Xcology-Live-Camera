@@ -114,7 +114,7 @@ public final class LensActivity extends ComponentActivity {
         if(Build.VERSION.SDK_INT<35) root.setOnApplyWindowInsetsListener(null);
         setContentView(root);
         LinearLayout header=row(root,52); header.setPadding(dp(16),0,dp(16),0);
-        TextView title=text("Xcology Live Lens",21,INK); title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        TextView title=text("Live Lens · Head & Neck",18,INK); title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         header.addView(title,new LinearLayout.LayoutParams(0,-1,1));
         Button flip=action("Flip camera",false); flip.setOnClickListener(v->cameraAction()); cameraButton=flip; header.addView(flip,dp(110),dp(38));
         FrameLayout finder=new FrameLayout(this); root.addView(finder,new LinearLayout.LayoutParams(-1,0,1));
@@ -136,18 +136,20 @@ public final class LensActivity extends ComponentActivity {
         hud.setMargins(dp(12),dp(10),dp(12),0); finder.addView(status,hud);
         ScrollView options=new ScrollView(this); options.setFillViewport(false);
         int available=Math.round(getResources().getDisplayMetrics().heightPixels/getResources().getDisplayMetrics().density);
-        root.addView(options,-1,dp(Math.min(329,Math.max(154,available*43/100))));
+        root.addView(options,-1,dp(Math.min(300,Math.max(135,available*36/100))));
         LinearLayout panel=new LinearLayout(this); panel.setPadding(dp(12),dp(5),dp(12),dp(8));
         panel.setOrientation(LinearLayout.VERTICAL); panel.setBackgroundColor(PANEL); options.addView(panel);
         LinearLayout portraitRow=row(panel,50);
-        reference=text("No portrait selected",14,DIM); portraitRow.addView(reference,new LinearLayout.LayoutParams(0,-1,1));
+        reference=text("Choose a head-and-neck photo",13,DIM); portraitRow.addView(reference,new LinearLayout.LayoutParams(0,-1,1));
         Button pick=action("Choose portrait",true); portraitRow.addView(pick,dp(132),dp(40));
         pick.setOnClickListener(v->picker.launch(new String[]{"image/*"}));
         slider(panel,"Strength",100,v->renderer.strength=v);
         slider(panel,"Face shape",65,v->renderer.shape=v);
         slider(panel,"Soft edges",36,v->renderer.feather=.012f+v*.12f);
         slider(panel,"Match light",25,v->renderer.illumination=v);
-        LinearLayout buttons=row(panel,54);
+        slider(panel,"Head & neck",100,v->renderer.headAmount=v);
+        slider(panel,"Teeth",82,v->renderer.teeth=v);
+        LinearLayout buttons=row(root,54);
         Button compare=action("Compare",false); compareButton=compare; buttonSlot(buttons,compare);
         compare.setOnClickListener(v->{
             renderer.compare=!renderer.compare; compare.setText(renderer.compare?"Show effect":"Compare");
@@ -188,7 +190,7 @@ public final class LensActivity extends ComponentActivity {
                 .setOutputImageRotationEnabled(true)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build();
             stream.setTargetRotation(preview.getDisplay()!=null?preview.getDisplay().getRotation():Surface.ROTATION_0);
-            analyzer=new CameraFrames((f,s)->{
+            analyzer=new CameraFrames(()->renderer.portrait!=null && renderer.headAmount>0,(f,s)->{
                 if(finished || session.get()!=id) return;
                 renderer.frame=f; preview.requestRender();
                 long now=SystemClock.elapsedRealtime();
@@ -227,7 +229,7 @@ public final class LensActivity extends ComponentActivity {
                 finally { model.close(); }
                 if(found.size()!=1) throw new IOException(found.isEmpty()?"Choose a sharper, front-facing portrait.":"Choose a portrait with one face.");
                 if(found.get(0).getBoundingBox().width()<100) throw new IOException("Crop closer to the face and try again.");
-                LensData.Portrait result=new LensData.Portrait(image,found.get(0));
+                LensData.Portrait result=new LensData.Portrait(getApplicationContext(),image,found.get(0));
                 main.post(()->{
                     if(finished || ticket!=referenceVersion.get()) return;
                     renderer.portrait=result; renderer.compare=false; compareButton.setText("Compare");

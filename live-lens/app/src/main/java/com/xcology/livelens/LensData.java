@@ -1,5 +1,7 @@
 package com.xcology.livelens;
 
+import android.content.Context;
+import java.io.IOException;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import com.google.mlkit.vision.facemesh.FaceMesh;
@@ -38,7 +40,9 @@ final class LensData {
         final float[] uv, edges;
         final short[] triangles;
         final float luma,aspect;
-        Portrait(Bitmap image,FaceMesh face) {
+        final HeadRig head;
+        final byte[] matte;
+        Portrait(Context context,Bitmap image,FaceMesh face) throws IOException {
             bitmap=image; aspect=(float)image.getHeight()/image.getWidth();
             uv=coordinates(face,image.getWidth(),image.getHeight());
             edges=MeshMath.edgeDistances(uv,aspect);
@@ -47,6 +51,10 @@ final class LensData {
             triangles=new short[topology.size()*3]; int offset=0;
             for(var triangle:topology) for(FaceMeshPoint p:triangle.getAllPoints()) triangles[offset++]=(short)p.getIndex();
             luma=cheekLuma(image,uv);
+            try(ShoulderTracker tracker=new ShoulderTracker(false)) {
+                head=new HeadRig(uv,aspect,tracker.read(image));
+            }
+            matte=PortraitMatte.extract(context,image,uv,head);
         }
     }
     static final class Frame {
@@ -54,7 +62,12 @@ final class LensData {
         final float[] uv;
         final float luma;
         final long sequence;
+        final float[] shoulders;
         Frame(Bitmap bitmap,float[] uv,float luma,long sequence) {
+            this(bitmap,uv,luma,sequence,null);
+        }
+        Frame(Bitmap bitmap,float[] uv,float luma,long sequence,float[] shoulders) {
+            this.shoulders=shoulders;
             this.bitmap=bitmap; this.uv=uv; this.luma=luma; this.sequence=sequence;
         }
     }

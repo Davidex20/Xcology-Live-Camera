@@ -9,6 +9,7 @@ import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.facemesh.*;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 final class CameraFrames implements ImageAnalysis.Analyzer,AutoCloseable {
     interface Sink { void show(LensData.Frame frame,String state); }
@@ -16,7 +17,22 @@ final class CameraFrames implements ImageAnalysis.Analyzer,AutoCloseable {
     private final MeshMath.Smoother smooth=new MeshMath.Smoother();
     private final Sink sink;
     private float lastLight=Float.NaN;
-    CameraFrames(Sink sink) { this.sink=sink; }
+    private final BooleanSupplier needsNeck;
+    private ShoulderTracker pose;
+    private float[] shoulders;
+    private long poseTime;
+    CameraFrames(BooleanSupplier needsNeck,Sink sink) { this.needsNeck=needsNeck; this.sink=sink; }
+
+    private void updateShoulders(Bitmap small,long now) {
+        if(!needsNeck.getAsBoolean()) { shoulders=null; poseTime=0; return; }
+        if(now-poseTime<110) return;
+        if(pose==null) pose=new ShoulderTracker(true);
+        float[] next=pose.read(small);
+        if(next!=null && shoulders!=null && now-poseTime<350) {
+            for(int i=0;i<4;i++) next[i]=.68f*next[i]+.32f*shoulders[i];
+        }
+        shoulders=next; poseTime=now;
+    }
 
     @Override public void analyze(ImageProxy proxy) {
         Bitmap image;
@@ -48,6 +64,7 @@ final class CameraFrames implements ImageAnalysis.Analyzer,AutoCloseable {
                 float light=LensData.cheekLuma(small,uv);
                 lastLight=Float.isNaN(lastLight)?light:lastLight+.26f*(light-lastLight);
                 smooth.update(uv,SystemClock.elapsedRealtime(),(float)small.getHeight()/small.getWidth());
+                updateShoulders(small,SystemClock.elapsedRealtime());
                 state="Face tracked";
             } else {
                 reset(); state=faces.isEmpty()?"Move your face into view":"Keep one face in view";
@@ -56,8 +73,8 @@ final class CameraFrames implements ImageAnalysis.Analyzer,AutoCloseable {
             if(e instanceof InterruptedException) Thread.currentThread().interrupt();
             reset(); state="Face tracking unavailable";
         } finally { if(small!=image) small.recycle(); }
-        sink.show(new LensData.Frame(image,uv,Float.isNaN(lastLight)?.5f:lastLight,time),state);
+        sink.show(new LensData.Frame(image,uv,Float.isNaN(lastLight)?.5f:lastLight,time,shoulders),state);
     }
-    private void reset() { smooth.clear(); lastLight=Float.NaN; }
-    @Override public void close() { detector.close(); }
+    private void reset() { smooth.clear(); lastLight=Float.NaN; shoulders=null; poseTime=0; }
+    @Override public void close() { detector.close(); if(pose!=null) pose.close(); }
 }
