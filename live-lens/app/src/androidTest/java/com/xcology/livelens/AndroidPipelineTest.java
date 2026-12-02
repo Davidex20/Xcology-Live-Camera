@@ -34,7 +34,7 @@ public final class AndroidPipelineTest {
         try(InputStream in=instrumentation.getContext().getAssets().open("portrait.jpg")) {
             portrait=BitmapFactory.decodeStream(in);
         }
-        var detector=FaceMeshDetection.getClient(FaceMeshDetectorOptions.DEFAULT_OPTIONS);
+        var detector=FaceMeshDetection.getClient(new FaceMeshDetectorOptions.Builder().setUseCase(FaceMeshDetectorOptions.FACE_MESH).build());
         LensData.Portrait reference;
         try {
             var meshes=Tasks.await(detector.process(InputImage.fromBitmap(portrait,0)),30,TimeUnit.SECONDS);

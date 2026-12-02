@@ -12,7 +12,7 @@ import java.util.List;
 
 final class CameraFrames implements ImageAnalysis.Analyzer,AutoCloseable {
     interface Sink { void show(LensData.Frame frame,String state); }
-    private final FaceMeshDetector detector=FaceMeshDetection.getClient(FaceMeshDetectorOptions.DEFAULT_OPTIONS);
+    private final FaceMeshDetector detector=FaceMeshDetection.getClient(new FaceMeshDetectorOptions.Builder().setUseCase(FaceMeshDetectorOptions.FACE_MESH).build());
     private final MeshMath.Smoother smooth=new MeshMath.Smoother();
     private final Sink sink;
     private float lastLight=Float.NaN;

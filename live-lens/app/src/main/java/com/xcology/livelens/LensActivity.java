@@ -221,7 +221,7 @@ public final class LensActivity extends ComponentActivity {
                     float scale=Math.min(1f,1400f/Math.max(w,h));
                     decoder.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
                 });
-                FaceMeshDetector model=FaceMeshDetection.getClient(FaceMeshDetectorOptions.DEFAULT_OPTIONS);
+                FaceMeshDetector model=FaceMeshDetection.getClient(new FaceMeshDetectorOptions.Builder().setUseCase(FaceMeshDetectorOptions.FACE_MESH).build());
                 List<FaceMesh> found;
                 try { found=Tasks.await(model.process(InputImage.fromBitmap(image,0))); }
                 finally { model.close(); }
