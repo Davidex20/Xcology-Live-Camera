@@ -34,6 +34,7 @@ final class PortraitMatte {
                 engine.run(input,output);
             }
         }
+        output.rewind();
         FloatBuffer scores=output.asFloatBuffer(); int[] label=new int[n*n];
         for(int i=0;i<label.length;i++) {
             int best=0;
